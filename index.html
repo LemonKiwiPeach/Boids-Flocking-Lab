@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Boids Flocking Lab — single file</title>
+  <style>
+    :root{
+      --bg:#0b1020; --panel:#0f172a; --muted:#94a3b8; --fg:#e5e7eb; --accent:#22d3ee;
+      --btn:#1f2937; --btnh:#334155; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+    }
+    html,body{height:100%;}
+    body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+    canvas{position:fixed;inset:0;display:block;background:radial-gradient(1200px 800px at 20% 20%,#0f172a 0%,#0b1020 60%,#070b16 100%)}
+    #ui{position:fixed;right:12px;top:12px;max-width:min(92vw,420px);z-index:10;background:color-mix(in oklab,var(--panel),#000 12%);border:1px solid #1e293b;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);}
+    #ui header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #1e293b}
+    #ui header h1{font-size:14px;margin:0;font-weight:700;letter-spacing:.2px}
+    #ui header .sp{flex:1}
+    #ui .sec{padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:6px 10px}
+    #ui .sec h2{grid-column:1/-1;margin:6px 0 2px;font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px}
+    label{color:var(--muted)}
+    input[type=range]{width:180px}
+    input[type=number]{width:72px;background:#0b1221;color:var(--fg);border:1px solid #1e293b;border-radius:6px;padding:4px}
+    .row{display:flex;align-items:center;gap:10px}
+    .btn{cursor:pointer;background:var(--btn);border:1px solid #263244;border-radius:8px;color:var(--fg);padding:6px 10px}
+    .btn:hover{background:var(--btnh)}
+    .btn.on{outline:2px solid color-mix(in oklab,var(--accent),white 10%)}
+    .pill{display:inline-flex;gap:6px;background:#0c1323;border:1px solid #1e293b;border-radius:999px;padding:4px}
+    .pill button{background:transparent;border:0;color:var(--muted);padding:6px 10px;border-radius:999px;cursor:pointer}
+    .pill button.on{background:#0a1934;color:var(--fg)}
+    .foot{padding:8px 12px;border-top:1px solid #1e293b;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .kbd{border:1px solid #334155;background:#0d1322;border-bottom-width:3px;padding:2px 6px;border-radius:6px;font-size:12px;color:#cbd5e1}
+    a{color:var(--accent);text-decoration:none}
+    .tiny{font-size:12px;color:#9ca3af}
+    @media (max-width:720px){
+      #ui{left:12px;right:12px}
+      input[type=range]{width:140px}
+    }
+  </style>
+  <meta name="theme-color" content="#0b1020"/>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <header>
+      <h1>Boids Flocking Lab</h1>
+      <div class="sp"></div>
+      <button id="btnPause" class="btn" title="Space">Pause</button>
+      <button id="btnStep" class="btn" title="N">Step</button>
+    </header>
+    <div class="sec" id="controls">
+      <h2>Population</h2>
+      <label for="count">Boids</label>
+      <div class="row"><input id="count" type="range" min="10" max="800" value="220" step="1"><input id="countN" type="number" min="10" max="2000" value="220"></div>
+
+      <h2>Perception</h2>
+      <label for="radius">Radius</label>
+      <div class="row"><input id="radius" type="range" min="10" max="180" value="70"><input id="radiusN" type="number" min="10" max="300" value="70"></div>
+      <label for="sepDist">Separation</label>
+      <div class="row"><input id="sepDist" type="range" min="4" max="80" value="24"><input id="sepDistN" type="number" min="2" max="150" value="24"></div>
+
+      <h2>Dynamics</h2>
+      <label for="maxSpeed">Max speed</label>
+      <div class="row"><input id="maxSpeed" type="range" min="0.5" max="8" step="0.1" value="3.2"><input id="maxSpeedN" type="number" min="0.1" max="20" step="0.1" value="3.2"></div>
+      <label for="maxForce">Max steer</label>
+      <div class="row"><input id="maxForce" type="range" min="0.02" max="0.6" step="0.01" value="0.12"><input id="maxForceN" type="number" min="0.01" max="2" step="0.01" value="0.12"></div>
+
+      <h2>Weights</h2>
+      <label for="wAlign">Alignment</label>
+      <div class="row"><input id="wAlign" type="range" min="0" max="3" step="0.05" value="1.0"><input id="wAlignN" type="number" min="0" max="5" step="0.05" value="1.0"></div>
+      <label for="wCoh">Cohesion</label>
+      <div class="row"><input id="wCoh" type="range" min="0" max="3" step="0.05" value="0.9"><input id="wCohN" type="number" min="0" max="5" step="0.05" value="0.9"></div>
+      <label for="wSep">Separation</label>
+      <div class="row"><input id="wSep" type="range" min="0" max="3" step="0.05" value="1.2"><input id="wSepN" type="number" min="0" max="5" step="0.05" value="1.2"></div>
+
+      <h2>Environment</h2>
+      <label>Walls</label>
+      <div class="pill" role="tablist" aria-label="Walls">
+        <button id="wallWrap" class="on" role="tab">Wrap</button>
+        <button id="wallBounce" role="tab">Bounce</button>
+      </div>
+      <label>Mouse</label>
+      <div class="pill" role="tablist" aria-label="Mouse mode">
+        <button id="mouseAttract" class="on" role="tab">Attract</button>
+        <button id="mouseRepel" role="tab">Repel</button>
+      </div>
+
+      <h2>Visual</h2>
+      <label>Style</label>
+      <div class="pill" role="tablist" aria-label="Style">
+        <button id="styleVelocity" class="on" role="tab">Velocity Hue</button>
+        <button id="styleClassic" role="tab">Classic</button>
+      </div>
+      <label for="trail">Trails</label>
+      <div class="row"><input id="trail" type="range" min="0" max="0.2" step="0.005" value="0.06"><span id="trailV" class="tiny">0.06</span></div>
+
+      <h2>Agents</h2>
+      <label for="predator">Predator</label>
+      <div class="row"><button id="togglePred" class="btn">Off</button><button id="clearObs" class="btn">Clear Obstacles</button></div>
+      <label for="obsR">Obstacle R</label>
+      <div class="row"><input id="obsR" type="range" min="8" max="120" value="40"><input id="obsRN" type="number" min="4" max="200" value="40"></div>
+    </div>
+    <div class="foot">
+      <span class="tiny">Left drag: attract/repel · Ctrl+Click: add obstacle · Alt+Click: remove</span>
+      <span class="sp"></span>
+      <span class="tiny">Space: pause · N: step · S: snapshot</span>
+    </div>
+  </div>
+
+  <script>
+  (()=>{
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const DPR = Math.max(1, Math.min(2, devicePixelRatio||1));
+    let W=0, H=0;
+    function resize(){
+      const w = innerWidth, h = innerHeight;
+      canvas.width = Math.floor(w*DPR);
+      canvas.height = Math.floor(h*DPR);
+      canvas.style.width = w+'px';
+      canvas.style.height = h+'px';
+      ctx.setTransform(DPR,0,0,DPR,0,0);
+      W=w; H=h;
+    }
+    addEventListener('resize', resize, {passive:true});
+    resize();
+
+    // Params with persistence
+    const storeKey = 'boids-lab:v1';
+    const defaults = {
+      count:220, radius:70, sepDist:24,
+      maxSpeed:3.2, maxForce:0.12,
+      wAlign:1.0, wCoh:0.9, wSep:1.2,
+      wrap:true, mouseMode:'attract',
+      style:'velocity', trail:0.06,
+      predator:false, obsR:40
+    };
+    let P = {...defaults};
+    try{ const saved = JSON.parse(localStorage.getItem(storeKey)||'null'); if(saved) P = {...P, ...saved}; }catch{}
+    const save = ()=>{ try{ localStorage.setItem(storeKey, JSON.stringify(P)); }catch{} };
+
+    // UI wiring helper
+    const byId = id=>document.getElementById(id);
+    function bindRange(id){
+      const r = byId(id), n = byId(id+'N');
+      const key = id === 'obsR' ? 'obsR' : id;
+      const set = v=>{ P[key] = (typeof defaults[key] === 'number') ? +v : v; r.value = P[key]; if(n){ n.value = P[key]; } save(); };
+      r.addEventListener('input', e=> set(r.value));
+      if(n){ n.addEventListener('input', e=> set(n.value)); }
+      set(P[key]);
+    }
+    bindRange('count');
+    bindRange('radius');
+    bindRange('sepDist');
+    bindRange('maxSpeed');
+    bindRange('maxForce');
+    bindRange('wAlign');
+    bindRange('wCoh');
+    bindRange('wSep');
+    bindRange('obsR');
+    // trail is single without number
+    const trail = byId('trail'), trailV = byId('trailV');
+    const setTrail = v=>{ P.trail = +v; trail.value = v; trailV.textContent = (+v).toFixed(3); save(); };
+    trail.addEventListener('input', e=> setTrail(trail.value));
+    setTrail(P.trail);
+
+    // Tab-like toggles
+    function setWalls(mode){
+      P.wrap = (mode==='wrap');
+      byId('wallWrap').classList.toggle('on', P.wrap);
+      byId('wallBounce').classList.toggle('on', !P.wrap);
+      save();
+    }
+    byId('wallWrap').onclick=()=>setWalls('wrap');
+    byId('wallBounce').onclick=()=>setWalls('bounce');
+    setWalls(P.wrap?'wrap':'bounce');
+
+    function setMouse(mode){
+      P.mouseMode = mode;
+      byId('mouseAttract').classList.toggle('on', mode==='attract');
+      byId('mouseRepel').classList.toggle('on', mode==='repel');
+      save();
+    }
+    byId('mouseAttract').onclick=()=>setMouse('attract');
+    byId('mouseRepel').onclick=()=>setMouse('repel');
+    setMouse(P.mouseMode);
+
+    function setStyle(mode){
+      P.style = mode;
+      byId('styleVelocity').classList.toggle('on', mode==='velocity');
+      byId('styleClassic').classList.toggle('on', mode==='classic');
+      save();
+    }
+    byId('styleVelocity').onclick=()=>setStyle('velocity');
+    byId('styleClassic').onclick=()=>setStyle('classic');
+    setStyle(P.style);
+
+    const btnPred = byId('togglePred');
+    function setPred(on){ P.predator = !!on; btnPred.textContent = on?'On':'Off'; btnPred.classList.toggle('on', on); save(); }
+    btnPred.onclick=()=>setPred(!P.predator);
+    setPred(P.predator);
+
+    const clearObsBtn = byId('clearObs');
+    clearObsBtn.onclick=()=>{ obstacles.length = 0; };
+
+    // Boid helpers
+    const rand = (a,b)=>Math.random()*(b-a)+a;
+    const clamp = (v,lo,hi)=>v<lo?lo:v>hi?hi:v;
+    function limit(x,y,max){
+      const m2 = x*x+y*y; if(m2>max*max){ const m=Math.sqrt(m2)||1; const s=max/m; return [x*s,y*s]; } return [x,y];
+    }
+
+    class Boid{
+      constructor(x,y){
+        this.x = x; this.y = y;
+        const a = rand(0, Math.PI*2);
+        this.vx = Math.cos(a)*rand(0.5,1.5);
+        this.vy = Math.sin(a)*rand(0.5,1.5);
+        this.ax = 0; this.ay = 0;
+      }
+      apply(ax,ay){ this.ax += ax; this.ay += ay; }
+      step(){
+        // limit steering
+        [this.ax,this.ay] = limit(this.ax,this.ay,P.maxForce);
+        this.vx += this.ax; this.vy += this.ay;
+        ;[this.vx,this.vy] = limit(this.vx,this.vy,P.maxSpeed);
+        this.x += this.vx; this.y += this.vy;
+        this.ax=0; this.ay=0;
+      }
+      edges(){
+        if(P.wrap){
+          if(this.x<0) this.x+=W; else if(this.x>=W) this.x-=W;
+          if(this.y<0) this.y+=H; else if(this.y>=H) this.y-=H;
+        }else{
+          const b=8;
+          if(this.x<b){ this.x=b; if(this.vx<0) this.vx*=-0.8; }
+          if(this.x>W-b){ this.x=W-b; if(this.vx>0) this.vx*=-0.8; }
+          if(this.y<b){ this.y=b; if(this.vy<0) this.vy*=-0.8; }
+          if(this.y>H-b){ this.y=H-b; if(this.vy>0) this.vy*=-0.8; }
+        }
+      }
+      draw(){
+        const ang = Math.atan2(this.vy,this.vx);
+        const spd = Math.hypot(this.vx,this.vy);
+        const sz = 4 + Math.min(10, spd*1.4);
+        ctx.save();
+        ctx.translate(this.x,this.y);
+        ctx.rotate(ang);
+        // color
+        if(P.style==='velocity'){
+          const hue = 200 + clamp((spd/P.maxSpeed)*160, 0, 160);
+          ctx.fillStyle = `oklch(75% 0.17 ${hue})`;
+          ctx.strokeStyle = `oklch(40% 0.10 ${hue})`;
+        }else{
+          ctx.fillStyle = '#e5e7eb';
+          ctx.strokeStyle = 'rgba(255,255,255,.25)';
+        }
+        ctx.beginPath();
+        ctx.moveTo(sz*1.6,0);
+        ctx.lineTo(-sz*1.1, sz*0.7);
+        ctx.lineTo(-sz*0.7, 0);
+        ctx.lineTo(-sz*1.1, -sz*0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // World
+    let boids = [];
+    let obstacles = [];// {x,y,r}
+    const makeBoids = (n)=>{
+      boids.length=0;
+      for(let i=0;i<n;i++) boids.push(new Boid(rand(0,W), rand(0,H)));
+    };
+    makeBoids(P.count);
+
+    // Predator
+    const predator = { x: W/2, y:H/2, vx:0, vy:0, speed:3.6 };
+    function stepPred(){
+      if(!P.predator) return;
+      // chase nearest boid (simple O(n))
+      let bx=0,by=0,bd2=1e9, target=null;
+      for(const b of boids){
+        const dx=b.x-predator.x, dy=b.y-predator.y; const d2=dx*dx+dy*dy; if(d2<bd2){bd2=d2; target=b; bx=dx; by=dy;}
+      }
+      if(target){
+        const d = Math.hypot(bx,by)||1; const ux=bx/d, uy=by/d;
+        predator.vx = predator.vx*0.9 + ux*predator.speed*0.1;
+        predator.vy = predator.vy*0.9 + uy*predator.speed*0.1;
+      }
+      predator.x += predator.vx; predator.y += predator.vy;
+      if(P.wrap){
+        if(predator.x<0) predator.x+=W; else if(predator.x>=W) predator.x-=W;
+        if(predator.y<0) predator.y+=H; else if(predator.y>=H) predator.y-=H;
+      }else{
+        const b=8;
+        if(predator.x<b||predator.x>W-b) predator.vx*=-0.8;
+        if(predator.y<b||predator.y>H-b) predator.vy*=-0.8;
+        predator.x = clamp(predator.x,b,W-b); predator.y = clamp(predator.y,b,H-b);
+      }
+    }
+    function drawPred(){
+      if(!P.predator) return;
+      const ang = Math.atan2(predator.vy,predator.vx);
+      ctx.save(); ctx.translate(predator.x,predator.y); ctx.rotate(ang);
+      ctx.fillStyle = '#ef4444'; ctx.strokeStyle = 'rgba(239,68,68,.35)';
+      const s=12; ctx.beginPath(); ctx.moveTo(s*2,0); ctx.lineTo(-s, s*0.9); ctx.lineTo(-s*0.6,0); ctx.lineTo(-s,-s*0.9); ctx.closePath();
+      ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+
+    // Mouse / touch
+    const mouse = {x:0,y:0, down:false};
+    canvas.addEventListener('pointerdown', e=>{
+      mouse.down=true; mouse.x=e.clientX; mouse.y=e.clientY; canvas.setPointerCapture(e.pointerId);
+      if(e.ctrlKey){ // add obstacle
+        obstacles.push({x:mouse.x,y:mouse.y,r:P.obsR});
+      } else if(e.altKey){ // remove nearest
+        let best=-1,bd2=1e9; for(let i=0;i<obstacles.length;i++){ const o=obstacles[i]; const dx=o.x-mouse.x, dy=o.y-mouse.y; const d2=dx*dx+dy*dy - o.r*o.r; if(d2<bd2){bd2=d2; best=i;}}
+        if(best>=0) obstacles.splice(best,1);
+      }
+    });
+    canvas.addEventListener('pointerup', e=>{ mouse.down=false; canvas.releasePointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e=>{ mouse.x=e.clientX; mouse.y=e.clientY; });
+
+    // Core flocking (naive n^2 w/ early-outs)
+    function flock(){
+      const R = P.radius, R2=R*R, SD=P.sepDist, SD2=SD*SD;
+      for(let i=0;i<boids.length;i++){
+        const b = boids[i];
+        let ax=0, ay=0; // accum
+        let cnt=0, sx=0, sy=0, vx=0, vy=0, sepX=0, sepY=0;
+
+        for(let j=0;j<boids.length;j++){
+          if(i===j) continue;
+          const o=boids[j];
+          let dx=o.x-b.x, dy=o.y-b.y;
+          // wrap-aware shortest vector
+          if(P.wrap){
+            if(Math.abs(dx)>W*0.5) dx -= Math.sign(dx)*W;
+            if(Math.abs(dy)>H*0.5) dy -= Math.sign(dy)*H;
+          }
+          const d2=dx*dx+dy*dy; if(d2>R2) continue; cnt++;
+          sx+=o.x; sy+=o.y; vx+=o.vx; vy+=o.vy;
+          if(d2<SD2){ const d=Math.sqrt(d2)||1; sepX += -dx/d; sepY += -dy/d; }
+        }
+        if(cnt){
+          // Alignment
+          let ax1 = (vx/cnt) - b.vx;
+          let ay1 = (vy/cnt) - b.vy;
+          ;[ax1,ay1] = limit(ax1,ay1,P.maxForce);
+          ax += ax1 * P.wAlign; ay += ay1 * P.wAlign;
+          // Cohesion - steer to center
+          let cx = (sx/cnt) - b.x, cy = (sy/cnt) - b.y;
+          if(P.wrap){ // wrap-aware center vector
+            if(Math.abs(cx)>W*0.5) cx -= Math.sign(cx)*W;
+            if(Math.abs(cy)>H*0.5) cy -= Math.sign(cy)*H;
+          }
+          const cm = Math.hypot(cx,cy)||1; cx/=cm; cy/=cm; cx*=P.maxSpeed; cy*=P.maxSpeed; cx-=b.vx; cy-=b.vy; ;[cx,cy]=limit(cx,cy,P.maxForce);
+          ax += cx * P.wCoh; ay += cy * P.wCoh;
+          // Separation
+          ;[sepX,sepY] = limit(sepX,sepY,P.maxForce);
+          ax += sepX * P.wSep; ay += sepY * P.wSep;
+        }
+
+        // Mouse influence
+        if(mouse.down){
+          let dx = mouse.x - b.x, dy = mouse.y - b.y;
+          if(P.wrap){ if(Math.abs(dx)>W*0.5) dx -= Math.sign(dx)*W; if(Math.abs(dy)>H*0.5) dy -= Math.sign(dy)*H; }
+          const d = Math.hypot(dx,dy)||1; const str = clamp(120/(d+20), 0, 1.5);
+          const mx = dx/d * P.maxSpeed - b.vx, my = dy/d * P.maxSpeed - b.vy; // seek
+          const rx = -mx, ry = -my; // flee
+          const fx = (P.mouseMode==='attract')? mx: rx;
+          const fy = (P.mouseMode==='attract')? my: ry;
+          ;[ax,ay] = [ax + fx*str, ay + fy*str];
+        }
+
+        // Predator avoidance
+        if(P.predator){
+          let dx = b.x - predator.x, dy = b.y - predator.y;
+          if(P.wrap){ if(Math.abs(dx)>W*0.5) dx -= Math.sign(dx)*W; if(Math.abs(dy)>H*0.5) dy -= Math.sign(dy)*H; }
+          const d2=dx*dx+dy*dy; const R=140; if(d2<R*R){ const d=Math.sqrt(d2)||1; const ux=dx/d, uy=dy/d; ax += ux*0.8; ay += uy*0.8; }
+        }
+
+        // Obstacle avoidance (circles)
+        for(const o of obstacles){
+          let dx=b.x-o.x, dy=b.y-o.y; const dist=Math.hypot(dx,dy);
+          if(dist<o.r+24){ const ux=dx/(dist||1), uy=dy/(dist||1); const k = clamp((o.r+24 - dist)/o.r,0,1); ax += ux*k*0.8; ay += uy*k*0.8; }
+        }
+
+        b.apply(ax,ay);
+      }
+    }
+
+    // Drawing helpers
+    function clear(trail=0){
+      if(trail<=0){ ctx.clearRect(0,0,W,H); return; }
+      ctx.fillStyle = `rgba(10,15,30,${trail})`;
+      ctx.fillRect(0,0,W,H);
+    }
+    function drawObstacles(){
+      if(!obstacles.length) return;
+      ctx.save(); ctx.strokeStyle='rgba(148,163,184,.25)'; ctx.fillStyle='rgba(148,163,184,.06)';
+      for(const o of obstacles){ ctx.beginPath(); ctx.arc(o.x,o.y,o.r,0,Math.PI*2); ctx.fill(); ctx.stroke(); }
+      ctx.restore();
+    }
+
+    // Controls: pause/step/snapshot
+    let paused=false, stepOnce=false;
+    const btnPause = byId('btnPause');
+    const btnStep = byId('btnStep');
+    function setPaused(p){ paused=p; btnPause.textContent=p?'Resume':'Pause'; }
+    btnPause.onclick=()=> setPaused(!paused);
+    btnStep.onclick=()=>{ stepOnce=true; setPaused(true); };
+    addEventListener('keydown', (e)=>{
+      if(e.key===' '){ e.preventDefault(); setPaused(!paused); }
+      else if(e.key.toLowerCase()==='n'){ stepOnce=true; setPaused(true); }
+      else if(e.key.toLowerCase()==='s'){ // snapshot
+        const a=document.createElement('a'); a.download='boids.png'; a.href=canvas.toDataURL('image/png'); a.click();
+      }
+    });
+
+    // Sync population changes
+    function syncCount(){
+      const want = Math.max(0, Math.floor(P.count));
+      if(want>boids.length){
+        const add = want - boids.length; for(let i=0;i<add;i++) boids.push(new Boid(rand(0,W), rand(0,H)));
+      }else if(want<boids.length){ boids.length = want; }
+    }
+
+    // Main loop
+    let last=performance.now();
+    function frame(t){
+      requestAnimationFrame(frame);
+      if(paused && !stepOnce) return;
+      const dt = (t-last)/16.67; last=t; // not used but reserving
+      syncCount();
+      clear(P.trail);
+      flock();
+      for(const b of boids){ b.step(); b.edges(); b.draw(); }
+      stepPred(); drawPred();
+      drawObstacles();
+      stepOnce=false;
+    }
+    requestAnimationFrame(frame);
+
+    // React to UI numeric changes in real-time
+    const rebind = ['count','radius','sepDist','maxSpeed','maxForce','wAlign','wCoh','wSep'];
+    for(const id of rebind){ byId(id).addEventListener('change', ()=> (P[id]=+byId(id).value, save())); const n=byId(id+'N'); if(n) n.addEventListener('change', ()=> (P[id]=+n.value, save())); }
+
+    // Resize spawn padding
+    addEventListener('resize', ()=>{ if(boids.length===0) makeBoids(P.count); });
+
+    // Initial draw fill to avoid flash
+    clear(0);
+  })();
+  </script>
+  <!-- Made with ❤ in a single file -->
+  </body>
+  </html>
+
